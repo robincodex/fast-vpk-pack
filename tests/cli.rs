@@ -288,3 +288,19 @@ fn excluding_all_entries_retires_previous_data_without_orphan_volumes() {
     assert!(!data.exists());
     verify(&dir.path().join("addon_dir.vpk"), &[]);
 }
+
+#[test]
+fn invalid_arguments_explain_the_error_even_in_quiet_mode() {
+    for (args, message) in [
+        (vec!["--quiet"], "输入目录"),
+        (vec!["--quiet", ".", "-j", "0"], "线程数"),
+        (vec!["--quiet", ".", "--split", "4GiB"], "2 GiB"),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_fast-vpk-pack"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        assert!(String::from_utf8(result.stderr).unwrap().contains(message));
+    }
+}

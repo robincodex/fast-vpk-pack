@@ -16,7 +16,7 @@ use std::{
 #[command(
     version,
     about = "将目录打包为 Source 2 VPK（默认单包，最大 2 GiB）",
-    help_template = "{name} {version}\n{about}\n\n用法：{usage}\n\n{all-args}",
+    help_template = "{name} {version}\n{about}\n\n用法：{bin} [选项] <目录>\n\n{all-args}",
     disable_help_flag = true,
     disable_version_flag = true
 )]
@@ -28,7 +28,7 @@ struct Args {
     #[arg(short, long, value_name = "路径", help_heading = "选项")]
     output: Option<PathBuf>,
     /// 分包大小，例如 512MB 或 1GiB，最大 2GiB
-    #[arg(long,value_parser=parse_size,value_name="大小",help_heading="选项")]
+    #[arg(long, value_parser = parse_size, value_name = "大小", help_heading = "选项")]
     split: Option<u64>,
     /// 排除规则，可重复使用，! 开头表示重新包含
     #[arg(long, value_name = "模式", help_heading = "选项")]
@@ -37,16 +37,17 @@ struct Args {
     #[arg(long, value_name = "文件", help_heading = "选项")]
     exclude_from: Vec<PathBuf>,
     /// 工作线程数（1 到 256，默认自动选择）
-    #[arg(short='j',long,value_parser=clap::value_parser!(u16).range(1..=256),value_name="数量",help_heading="选项")]
+    #[arg(short = 'j', long, value_parser = clap::value_parser!(u16).range(1..=256),
+        value_name = "数量", help_heading = "选项")]
     threads: Option<u16>,
     /// 仅输出错误信息
     #[arg(short, long, help_heading = "选项")]
     quiet: bool,
     /// 显示帮助
-    #[arg(short,long,action=clap::ArgAction::Help,help_heading="选项")]
+    #[arg(short, long, action = clap::ArgAction::Help, help_heading = "选项")]
     help: Option<bool>,
     /// 显示版本
-    #[arg(short='V',long,action=clap::ArgAction::Version,help_heading="选项")]
+    #[arg(short = 'V', long, action = clap::ArgAction::Version, help_heading = "选项")]
     version: Option<bool>,
 }
 
@@ -158,9 +159,13 @@ fn run(args: Args) -> Result<()> {
     let path = output::build(&mut plan, &dest, threads, report, finish)?;
     if !args.quiet {
         let secs = start.elapsed().as_secs_f64();
+        let display = path.to_string_lossy();
+        let name = display
+            .strip_prefix(r"\\?\")
+            .filter(|s| !s.starts_with(r"UNC\"))
+            .unwrap_or(&display);
         eprintln!(
-            "完成：{}\n共 {count} 个文件，耗时 {secs:.3} 秒，平均 {:.1} MiB/s",
-            path.display(),
+            "完成：{name}\n共 {count} 个文件，耗时 {secs:.3} 秒，平均 {:.1} MiB/s",
             mib / secs
         );
     }
@@ -168,7 +173,32 @@ fn run(args: Args) -> Result<()> {
 }
 
 fn main() -> ExitCode {
-    match run(Args::parse()) {
+    use clap::error::{ContextKind, ErrorKind};
+    let args = match Args::try_parse() {
+        Ok(args) => args,
+        Err(e) if !e.use_stderr() => e.exit(),
+        Err(e) => {
+            let arg = e
+                .get(ContextKind::InvalidArg)
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            let reason = match e.kind() {
+                ErrorKind::MissingRequiredArgument => "缺少输入目录",
+                ErrorKind::ArgumentConflict => "参数重复或冲突",
+                ErrorKind::UnknownArgument => "无法识别的参数",
+                ErrorKind::ValueValidation if arg.contains("--threads") => {
+                    "线程数应为 1 到 256 的整数"
+                }
+                ErrorKind::ValueValidation if arg.contains("--split") => {
+                    "请输入正整数和有效单位，最大 2 GiB，例如 1GiB"
+                }
+                _ => "缺少参数值或格式不正确",
+            };
+            eprintln!("参数错误：{reason}  {arg}\n请运行 fast-vpk-pack --help 查看用法");
+            return ExitCode::from(2);
+        }
+    };
+    match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("打包失败：{err:#}");
