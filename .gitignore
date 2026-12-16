@@ -1,0 +1,6 @@
+/target/
+/artifacts/
+/vpk.exe
+*.vpk
+*.tmp
+/tests/fixtures/
