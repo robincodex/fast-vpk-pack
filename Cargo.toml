@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1"
+clap = { version = "4", features = ["derive"] }
 crc32fast = "1"
 ignore = "0.4"
 md-5 = "0.11"
