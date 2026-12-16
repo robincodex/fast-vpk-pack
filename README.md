@@ -101,4 +101,5 @@ Windows x64，输入为 D 盘上的 `infinite_helix2`，输出到 E 盘。原目
 
 - 用原有 `vpk.exe l` 列出了全部 45,347 个条目。VpkExtract 解包后逐文件比对相对路径和 SHA-256，全部一致。
 - 独立读取 v2 索引并校验三个 MD5 字段及每个文件的 CRC32，全部通过。使用 16 线程重新打包，索引与 7 个数据卷的 SHA-256 均与首次默认配置一致。
+- 用 `vpk.exe x` 和 Source2Viewer-CLI 分别从单包和分包提取 `scripts/vscripts/modifiers/`，361 个文件均与原文件逐字节一致。完整 6.31 GiB 分包另通过了 Source2Viewer-CLI 的 `--vpk_verify`。本机旧版 `vpk.exe x` 对含大写字母的路径可能找不到文件，详见[双工具目录解压测试](docs/validation.md#双工具目录解压测试)。
 - 已验证上述工具能读取归档。尚未在 Dota 2 客户端内挂载测试。

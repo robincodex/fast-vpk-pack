@@ -11,6 +11,29 @@
 3. 独立计算目录树和校验区的摘要，按每个条目读取数据并比对 CRC32。原工具的 `checkhash` 可能仅报告 0 条缓存行，不能代替上述检查。
 4. 更换线程数后比较整组产物的 SHA-256。与旧工具比对时注意它可能跳过点文件、改变大小写或使用本地代码页。
 
+## 双工具目录解压测试
+
+在项目根目录放置 `vpk.exe`。本机测试使用从 ValveResourceFormat 源码 `fde6474` 和已有 Release 核心库构建的 Source2Viewer-CLI 14.0.0。测试默认查找 `artifacts/vrf/bin/CLI/release/Source2Viewer-CLI.exe`，也可以用下面的环境变量指定其他位置。
+
+```powershell
+$env:SOURCE2VIEWER_CLI = 'C:\Tools\Source2Viewer-CLI.exe'
+cargo test --release --locked --test external_extract -- --ignored --nocapture
+```
+
+测试需要外部工具，默认的 `cargo test` 会跳过它。显式运行时缺少任一工具会报错。默认生成跨卷样本，含嵌套文件和名称前缀相同的相邻目录。也可以用真实项目的 `scripts` 目录替代样本。
+
+```powershell
+$env:VPK_TEST_SCRIPTS = 'D:\SteamLibrary\steamapps\common\dota 2 beta\game\dota_addons\infinite_helix2\scripts'
+cargo test --release --locked --test external_extract -- --ignored --nocapture
+Remove-Item Env:VPK_TEST_SCRIPTS
+```
+
+测试将整个输入分别打为单包和 2 MiB 分包，要求至少生成两个数据卷且单个文件不超过 2 MiB。两种工具在各自的空目录提取 `vscripts/modifiers/`，严格比对相对路径、大小写和每个字节，多出或缺少文件都会失败。
+
+- `vpk.exe x` 接受文件清单，须先创建父目录。测试从源目录枚举文件，分批调用，避免 Windows 命令行过长。不能只判断退出码。
+- Source2Viewer-CLI 使用 `-i <索引或单包> -o <目录> -f vscripts/modifiers/`。末尾斜杠可避免前缀误匹配。不使用 `-d`，以便按原始字节比较。
+- 已知限制：本机的 `vpk.exe l` 能列出 `Mixed/file.txt` 和 `lower/File.txt`，但 `vpk.exe x` 对这两项会报告找不到文件，退出码仍为 0。全小写对照文件和 Source2Viewer-CLI 提取均成功。打包器保留原始大小写，需要提取混合大小写路径时可用 Source2Viewer-CLI。
+
 ## 性能复测
 
 使用同一源目录和同一输出盘，串行运行 Release 构建与对照程序，记录线程数、是否重打、文件数量、字节数、耗时和缓存条件。用 `--split 1GiB` 对照 `vpk.exe -M -c 1024`，并核对实际卷长。旧工具会向输入目录的父目录写文件，先隔离基准输出。
