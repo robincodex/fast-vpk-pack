@@ -2,7 +2,7 @@
 
 ## 自动回归
 
-执行 [README 的构建与检查命令](../README.md)。调整格式或写入逻辑后，补跑 `cargo test --release --locked`。保留 `tests/cli.rs` 的独立二进制解析，不要从实现中复用读取或偏移计算逻辑。2 GiB 边界可以用计划测试和硬链接覆盖，避免检入大文件。
+执行 [README 的构建与检查命令](../README.zh-CN.md)。调整格式或写入逻辑后，补跑 `cargo test --release --locked`。保留 `tests/cli.rs` 的独立二进制解析，不要从实现中复用读取或偏移计算逻辑。2 GiB 边界可以用计划测试和硬链接覆盖，避免检入大文件。
 
 ## 外部兼容性
 

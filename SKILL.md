@@ -9,4 +9,4 @@ description: 本仓库的 Rust VPK 打包开发和验证指引，适用于调整
 
 - 修改 VPK 序列化、归档路径、并发或覆盖逻辑时，先看[格式与写入](docs/packing.md)。
 - 排查打包速度、校验归档、复测兼容性时，先看[验证与性能](docs/validation.md)。
-- CLI 契约和可运行示例见 [README.md](README.md)。
+- CLI 契约和可运行示例见 [README.md](README.zh-CN.md)。

@@ -1,83 +1,87 @@
 # fast-vpk-pack
 
-用 Rust 把文件夹打包成 Source 2 VPK v2。只提供打包功能。Windows x64 用户可以直接运行 `fast-vpk-pack.exe`。
+English | [简体中文](README.zh-CN.md)
 
-## 快速开始
+Pack a directory into a Source 2 VPK v2 archive. This Rust CLI supports single files and split archives, with parallel reads and CRC32 checksums. It only packs files.
 
-在 PowerShell 中运行。第一个参数是输入目录，包内路径从该目录下一级开始。
+## Quick start
+
+Download the Windows x64 ZIP from GitHub Releases, extract it, and open PowerShell in the directory containing `fast-vpk-pack.exe`. The CLI displays help, progress, and errors in Chinese.
+
+The first argument is the input directory. Archive paths start immediately below it.
 
 ```powershell
-# 输出到同级目录的 my_addon.vpk
+# Write my_addon.vpk next to my_addon
 .\fast-vpk-pack.exe .\my_addon
 
-# 指定输出文件，缺少的目录会自动创建
+# Create missing output directories automatically
 .\fast-vpk-pack.exe .\my_addon -o .\dist\my_addon.vpk
 
-# 大项目建议使用分包
+# Split a large project into volumes of up to 1 GiB
 .\fast-vpk-pack.exe .\my_addon -o .\dist\my_addon.vpk --split 1GiB
 
-# 在构建脚本中限制工作线程，只输出错误
+# Limit worker threads and print only errors in a build script
 .\fast-vpk-pack.exe .\my_addon --split 512MB -j 8 --quiet
-if ($LASTEXITCODE -ne 0) { throw "VPK 打包失败" }
+if ($LASTEXITCODE -ne 0) { throw "VPK packing failed" }
 ```
 
-默认单包。**整个 VPK 含文件头、索引、数据和校验区超过 2 GiB 时会报错**，请显式指定 `--split`。不会自动切换模式。
+The default is a single VPK. **If the complete file exceeds 2 GiB**, including its header, index, data, and checksums, the command fails. Use `--split` to request multiple volumes explicitly.
 
-分包示例会生成 `my_addon_dir.vpk` 索引和 `my_addon_000.vpk`、`my_addon_001.vpk` 等数据卷。使用时打开索引，全部文件须放在同一目录。每个源文件完整地放入一个卷，单个文件超过指定大小会报错。数据卷限制不包括独立的索引文件。
+The split example creates an index named `my_addon_dir.vpk` and data files named `my_addon_000.vpk`, `my_addon_001.vpk`, and so on. Keep them together and open the index. Each source file must fit entirely within one volume. The size limit applies to each data volume and excludes the separate index.
 
-## 参数
+## Options
 
-| 参数                          | 作用                                                                                               |
-| ----------------------------- | -------------------------------------------------------------------------------------------------- |
-| `-o, --output <路径>`         | 指定以 `.vpk` 结尾的输出名。分包时传基本文件名，例如 `pak01.vpk`                                   |
-| `--split <大小>`              | 每个数据卷的硬上限。正整数，最大 2 GiB。无单位表示字节。MB、GB 按 1000 进制，MiB、GiB 按 1024 进制 |
-| `--exclude <模式>`            | 排除匹配路径，可重复                                                                               |
-| `--exclude-from <文件>`       | 加载 UTF-8 规则文件，可重复                                                                        |
-| `-j, --threads <数量>`        | 1 到 256。默认按可用逻辑处理器数选择，最多 12 个                                                   |
-| `-q, --quiet`                 | 关闭进度和完成信息，保留错误                                                                       |
-| `-h, --help`、`-V, --version` | 查看帮助或版本                                                                                     |
+| Option                        | Description                                                                                                                             |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `-o, --output <path>`         | Output name ending in `.vpk`. For split archives, pass a base name such as `pak01.vpk`.                                                 |
+| `--split <size>`              | Maximum size per volume, up to 2 GiB. Use a positive integer. A bare number means bytes. MB and GB are decimal, MiB and GiB are binary. |
+| `--exclude <pattern>`         | Exclude matching paths. Repeat for multiple patterns.                                                                                   |
+| `--exclude-from <file>`       | Load rules from a UTF-8 file. Repeat to load multiple files.                                                                            |
+| `-j, --threads <count>`       | Use 1 to 256 workers. The default is the number of available logical processors, capped at 12.                                          |
+| `-q, --quiet`                 | Suppress progress and completion messages. Errors remain visible.                                                                       |
+| `-h, --help`, `-V, --version` | Show help or print the version.                                                                                                         |
 
-进度和错误写入标准错误流。退出码 0 表示成功，1 表示打包失败，2 表示命令行参数解析失败。
+Progress and errors go to stderr. Exit codes are 0 for success, 1 for a packing failure, and 2 for invalid arguments.
 
-## 排除规则
+## Exclusion rules
 
-默认包含隐藏文件、无扩展名文件、空文件和嵌套的 `.vpk`，保留路径大小写和 UTF-8 名称。不会自动读取 `.gitignore` 或 `.vpkignore`。空目录没有 VPK 条目。跳过符号链接、Windows 重解析点和其他非普通文件。
+By default, the packer includes hidden files, extensionless files, empty files, and nested VPKs. It preserves path case and UTF-8 names. It reads neither `.gitignore` nor `.vpkignore` automatically. Empty directories have no VPK entries. The scanner skips symbolic links, Windows reparse points, and other non-regular files.
 
 ```powershell
 .\fast-vpk-pack.exe .\my_addon --exclude "*.sqlite3" --exclude ".git/**"
 .\fast-vpk-pack.exe .\my_addon --exclude-from .\.vpkignore --exclude "!cache/keep.txt"
 ```
 
-示例 `.vpkignore` 文件如下。
+Example `.vpkignore` file
 
 ```gitignore
-# 忽略缓存和编辑器配置
+# Skip caches and editor settings
 *.sqlite3
 .vscode/
 cache/
-# 仅匹配根目录下的临时文件夹
+# Only match temp at the input root
 /temp/
-# 匹配任意层级中的单字符编号
+# Match one character after debug at any depth under scripts
 scripts/**/debug?.lua
 !scripts/tools/debug1.lua
 ```
 
-- 路径相对于输入目录，使用 `/`，区分大小写。规则文件路径相对于命令行的当前目录。
-- `*` 匹配单层内的字符，`**` 可跨目录，`?` 匹配单个字符，`!` 恢复匹配项。空行与开头为 `#` 的注释会跳过。
-- 先按顺序读取所有规则文件，再按顺序处理命令行规则。同一路径最后一条匹配生效，文件直接匹配优先于父目录规则，可从已排除的目录中恢复具体文件。
-- 放在输入目录内的规则文件本身默认也会收录。若要排除它，可在文件里加一行 `/.vpkignore`。
+- Patterns are case-sensitive and relative to the input root. Use `/` as the separator. Paths to rule files are relative to the current working directory.
+- `*` matches within one path component, `**` spans directories, `?` matches one character, and `!` restores a match. Blank lines and comments beginning with `#` are ignored.
+- Rule files are processed in order, followed by command-line patterns in order. The last match for a given path wins. A direct file match takes precedence over a parent directory match, so you can restore a specific file inside an excluded folder.
+- A rule file inside the input directory is itself included by default. Add `/.vpkignore` to exclude one at the root.
 
-## 覆盖与资源占用
+## Overwrites and resource usage
 
-建议使用独立输出目录。重复打包会替换目标文件，自动跳过输入目录内本次目标对应的旧包。新数据先写到输出目录下的临时目录，须留足容纳整套新包的空间。发布新分卷时最后替换索引，并清理旧索引中可确认的多余卷。切换到分包模式时保留原有独立单包。
+Use a separate output directory when possible. Repacking replaces the target and skips previous output for that target inside the source tree. Allow enough disk space to stage a complete new archive in the output directory. For split archives, the packer publishes the index last and removes obsolete volumes identified by the previous index. Switching to split mode leaves an existing standalone VPK in place.
 
-发布期间发生普通文件操作错误会尝试恢复备份。多个分卷无法作为一个整体原子替换。不要同时向同一目标打包，打包期间请避免修改源文件。强制结束进程或断电可能留下以 `.fast-vpk-` 开头的临时目录。
+If a file operation fails during publication, the packer attempts to restore backups. Multiple volumes cannot be replaced atomically as a group. Avoid concurrent builds to the same target and keep inputs unchanged during packing. A forced exit or power loss may leave a temporary directory beginning with `.fast-vpk-`.
 
-程序并行扫描、读取和计算每个文件的 CRC32，按预先规划的偏移写入，合并小文件的写操作。每个活跃写入任务使用 1 MiB 缓冲区，索引和路径信息另占内存。单包还需要读取临时包的数据区计算整个包的 MD5，分包的索引校验无需重读各数据卷。
+The packer scans and reads files in parallel, computes CRC32, and batches small writes at precomputed offsets. Each active writer uses a 1 MiB buffer, plus memory for paths and the index. A single-file build rereads staged data to compute the whole-file MD5. A split build computes the index checksums without rereading the data volumes.
 
-## 从源码构建
+## Build from source
 
-使用 Rust stable 和 Windows MSVC C++ 构建工具。在项目根目录运行以下命令。
+Install stable Rust and the MSVC C++ build tools on Windows. Run these commands at the repository root.
 
 ```powershell
 cargo build --release --locked
@@ -86,20 +90,20 @@ cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-生成的程序位于 `target\release\fast-vpk-pack.exe`。
+The executable is written to `target\release\fast-vpk-pack.exe`.
 
-## 本机实测
+## Local benchmark
 
-Windows x64，输入为 D 盘上的 `infinite_helix2`，输出到 E 盘。原目录 45,347 个文件，共 6,774,018,404 字节。两边都按 1 GiB 分包，以下为进程外计时，包含进程启动、扫描、写入和正常退出。各轮串行运行，没有强制清空系统缓存。
+The Windows x64 test used `infinite_helix2` on drive D and wrote to drive E. The source contained 45,347 files totaling 6,774,018,404 bytes. Both tools targeted 1 GiB volumes. Wall time includes process startup, scanning, writing, and exit. Runs were sequential, with no forced cache flush.
 
-| 工具                                         |      首轮 |      复测 | 归档文件数 |
-| -------------------------------------------- | --------: | --------: | ---------: |
-| 工作区原有 `vpk.exe -M -c 1024`              | 138.97 秒 | 123.11 秒 |     45,345 |
-| `fast-vpk-pack --split 1GiB`（自动 12 线程） |   4.83 秒 |   5.25 秒 |     45,347 |
+| Tool                                                | First run | Second run | Files packed |
+| --------------------------------------------------- | --------: | ---------: | -----------: |
+| Existing `vpk.exe -M -c 1024`                       |  138.97 s |   123.11 s |       45,345 |
+| `fast-vpk-pack --split 1GiB` (12 automatic workers) |    4.83 s |     5.25 s |       45,347 |
 
-旧工具通过目录联接读取同一份输入，跳过了 `materials/.gitignore` 和 `scripts/.vscode/settings.json`。新工具复测时峰值工作集约 42 MiB。速度会受磁盘、缓存、后台负载和文件分布影响。
+The existing tool accessed the same source through a directory junction and skipped `materials/.gitignore` and `scripts/.vscode/settings.json`. The new packer peaked at about 42 MiB of working memory on the second run. Performance depends on storage, cache state, background activity, and file sizes.
 
-- 用原有 `vpk.exe l` 列出了全部 45,347 个条目。VpkExtract 解包后逐文件比对相对路径和 SHA-256，全部一致。
-- 独立读取 v2 索引并校验三个 MD5 字段及每个文件的 CRC32，全部通过。使用 16 线程重新打包，索引与 7 个数据卷的 SHA-256 均与首次默认配置一致。
-- 用 `vpk.exe x` 和 Source2Viewer-CLI 分别从单包和分包提取 `scripts/vscripts/modifiers/`，361 个文件均与原文件逐字节一致。完整 6.31 GiB 分包另通过了 Source2Viewer-CLI 的 `--vpk_verify`。本机旧版 `vpk.exe x` 对含大写字母的路径可能找不到文件，详见[双工具目录解压测试](docs/validation.md#双工具目录解压测试)。
-- 已验证上述工具能读取归档。尚未在 Dota 2 客户端内挂载测试。
+- `vpk.exe l` listed all 45,347 entries. After extraction with VpkExtract, every relative path and SHA-256 digest matched the source.
+- Independent checks verified the three MD5 fields and every file's CRC32. Repacking with 16 threads produced identical SHA-256 digests for the index and all seven volumes.
+- Both `vpk.exe x` and Source2Viewer-CLI extracted all 361 files in the project's `scripts/vscripts/modifiers/` folder from single and split archives. Each file matched byte for byte. The full 6.31 GiB split archive passed Source2Viewer-CLI's `--vpk_verify`. The tested `vpk.exe x` may fail to find paths containing uppercase letters. See the [extraction test instructions in Chinese](docs/validation.md#双工具目录解压测试).
+- These checks cover archive readers. In-game mounting in Dota 2 remains untested.
