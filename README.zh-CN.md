@@ -92,6 +92,19 @@ cargo clippy --locked --all-targets -- -D warnings
 
 生成的程序位于 `target\release\fast-vpk-pack.exe`。
 
+## GitHub 自动发布
+
+每个 Release 提供独立的 `fast-vpk-pack.exe`、包含程序和双语说明的 `fast-vpk-pack-vX.Y.Z-win-x64.zip`，以及 `SHA256SUMS.txt`。下载后可运行 `Get-FileHash .\fast-vpk-pack.exe -Algorithm SHA256`，与校验文件中的对应记录比对。校验 ZIP 时将命令中的文件名替换为压缩包名。
+
+发布前先提交 `Cargo.toml` 中的版本号和更新后的 `Cargo.lock`，再将同版本的正式标签推送到 GitHub。以 0.1.0 为例，在准备发布的提交上运行以下命令。
+
+```powershell
+git tag -a v0.1.0 -m "fast-vpk-pack v0.1.0"
+git push origin v0.1.0
+```
+
+只有 `vX.Y.Z` 格式的标签会触发发布。GitHub Actions 核对版本、检查格式、运行 Clippy 和常规测试，然后构建并验证 Windows x64 发布包，最后创建 Release 并自动生成发布说明。双工具解压测试依赖本机的外部程序，需单独执行。
+
 ## 本机实测
 
 Windows x64，输入为 D 盘上的 `infinite_helix2`，输出到 E 盘。原目录 45,347 个文件，共 6,774,018,404 字节。两边都按 1 GiB 分包，以下为进程外计时，包含进程启动、扫描、写入和正常退出。各轮串行运行，没有强制清空系统缓存。

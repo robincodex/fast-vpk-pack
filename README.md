@@ -92,6 +92,19 @@ cargo clippy --locked --all-targets -- -D warnings
 
 The executable is written to `target\release\fast-vpk-pack.exe`.
 
+## GitHub Releases
+
+Each release provides a standalone `fast-vpk-pack.exe`, a `fast-vpk-pack-vX.Y.Z-win-x64.zip` with the executable and both READMEs, and `SHA256SUMS.txt`. To verify a download, run `Get-FileHash .\fast-vpk-pack.exe -Algorithm SHA256` and compare the digest with its entry in `SHA256SUMS.txt`. Substitute the ZIP filename to verify the archive.
+
+To publish, commit the version in `Cargo.toml` and the updated `Cargo.lock`, then push a matching stable version tag to GitHub. For version 0.1.0, run the following from the release commit.
+
+```powershell
+git tag -a v0.1.0 -m "fast-vpk-pack v0.1.0"
+git push origin v0.1.0
+```
+
+Only tags in the form `vX.Y.Z` trigger publication. GitHub Actions checks the version, formatting, Clippy, and the standard test suite before building and verifying the Windows x64 package. It then creates a release with generated notes. The optional two-tool extraction test requires local binaries and runs separately.
+
 ## Local benchmark
 
 The Windows x64 test used `infinite_helix2` on drive D and wrote to drive E. The source contained 45,347 files totaling 6,774,018,404 bytes. Both tools targeted 1 GiB volumes. Wall time includes process startup, scanning, writing, and exit. Runs were sequential, with no forced cache flush.
