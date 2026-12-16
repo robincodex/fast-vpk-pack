@@ -1,0 +1,14 @@
+[package]
+name = "fast-vpk-pack"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+ignore = "0.4"
+rayon = "1"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
