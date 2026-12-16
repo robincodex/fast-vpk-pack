@@ -1,7 +1,10 @@
 name: Release Windows x64
 
 on:
+  workflow_dispatch:
   push:
+    branches:
+      - master
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
 
@@ -30,14 +33,15 @@ jobs:
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
 
-      - name: Check tag against Cargo.toml
+      - name: Read version and validate release tags
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
           $version = $metadata.packages[0].version
-          if ($env:GITHUB_REF_NAME -cne "v$version") {
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
             throw "Expected tag v$version, got $env:GITHUB_REF_NAME"
           }
+          "RELEASE_TAG=v$version" >> $env:GITHUB_ENV
 
       - name: Check, test and build
         run: |
@@ -52,7 +56,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $dir = New-Item -ItemType Directory -Force artifacts/release
           $exe = Copy-Item target/x86_64-pc-windows-msvc/release/fast-vpk-pack.exe $dir -PassThru
-          $zip = Join-Path $dir.FullName "fast-vpk-pack-$env:GITHUB_REF_NAME-win-x64.zip"
+          $zip = Join-Path $dir.FullName "fast-vpk-pack-$env:RELEASE_TAG-win-x64.zip"
           $entries = [ordered]@{ $exe.Name = $exe.FullName }
           foreach ($entry in 'README.md', 'README.zh-CN.md', 'docs/validation.md') {
             $entries[$entry] = (Resolve-Path $entry).Path
@@ -75,7 +79,7 @@ jobs:
             }
           }
           $version = & (Join-Path $check $exe.Name) --version
-          if ($version -cne "fast-vpk-pack $($env:GITHUB_REF_NAME.Substring(1))") {
+          if ($version -cne "fast-vpk-pack $($env:RELEASE_TAG.Substring(1))") {
             throw "Unexpected executable version: $version"
           }
           Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName, $zip | ForEach-Object {
@@ -83,6 +87,7 @@ jobs:
           } | Set-Content -Encoding ascii (Join-Path $dir.FullName 'SHA256SUMS.txt')
 
       - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

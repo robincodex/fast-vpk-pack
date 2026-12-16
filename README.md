@@ -103,7 +103,7 @@ git tag -a v0.1.0 -m "fast-vpk-pack v0.1.0"
 git push origin v0.1.0
 ```
 
-Only tags in the form `vX.Y.Z` trigger publication. GitHub Actions checks the version, formatting, Clippy, and the standard test suite before building and verifying the Windows x64 package. It then creates a release with generated notes. The optional two-tool extraction test requires local binaries and runs separately.
+Pushes to `master` and manual runs of [Release Windows x64](https://github.com/robincodex/fast-vpk-pack/actions/workflows/release.yml) check formatting, run Clippy and the standard tests, then build and verify the Windows x64 package. Only pushing a matching `vX.Y.Z` tag publishes a release with generated notes. The optional two-tool extraction test requires local binaries and runs separately.
 
 ## Local benchmark
 

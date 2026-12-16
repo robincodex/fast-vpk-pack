@@ -103,7 +103,7 @@ git tag -a v0.1.0 -m "fast-vpk-pack v0.1.0"
 git push origin v0.1.0
 ```
 
-只有 `vX.Y.Z` 格式的标签会触发发布。GitHub Actions 核对版本、检查格式、运行 Clippy 和常规测试，然后构建并验证 Windows x64 发布包，最后创建 Release 并自动生成发布说明。双工具解压测试依赖本机的外部程序，需单独执行。
+推送到 `master` 或手动运行 [Release Windows x64](https://github.com/robincodex/fast-vpk-pack/actions/workflows/release.yml) 时，GitHub Actions 会检查格式、运行 Clippy 和常规测试，然后构建并验证 Windows x64 发布包。只有推送与项目版本一致的 `vX.Y.Z` 标签才会创建 Release 并自动生成发布说明。双工具解压测试依赖本机的外部程序，需单独执行。
 
 ## 本机实测
 
