@@ -109,7 +109,10 @@ fn run(args: Args) -> Result<()> {
     if !args.quiet {
         eprintln!("正在扫描 {}（{threads} 个线程）", args.input.display());
     }
-    let sources = scan::scan(&root, &args.exclude, &args.exclude_from, threads)?;
+    let mut sources = scan::scan(&root, &args.exclude, &args.exclude_from, threads)?;
+    if dest.starts_with(&root) {
+        output::skip_previous(&mut sources, &dest, args.split.is_some())?;
+    }
     let mut plan = Plan::new(&sources, args.split)?;
     let total: u64 = plan.sizes.iter().sum();
     let count = sources.len();

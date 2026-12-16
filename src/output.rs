@@ -1,4 +1,4 @@
-use crate::{vpk::Plan, write::write_data};
+use crate::{scan::Source, vpk::Plan, write::write_data};
 use anyhow::{Context, Result, bail, ensure};
 use md5::{Digest, Md5};
 use std::{
@@ -42,6 +42,13 @@ fn previous_volumes(path: &Path) -> Option<BTreeSet<u16>> {
     if hashes.len() != 48 || Md5::digest(tree)[..] != hashes[..16] {
         return None;
     }
+    let mut checksum = Md5::new();
+    checksum.update(header);
+    checksum.update(tree);
+    checksum.update(&hashes[..32]);
+    if checksum.finalize()[..] != hashes[32..] {
+        return None;
+    }
     let mut volumes = BTreeSet::new();
     while pop_string(&mut tree)? {
         while pop_string(&mut tree)? {
@@ -62,6 +69,34 @@ fn previous_volumes(path: &Path) -> Option<BTreeSet<u16>> {
     tree.is_empty().then_some(volumes)
 }
 
+// When -o points inside the input tree, exclude the previous output itself,
+// but keep unrelated VPKs (including other numbered files) as ordinary inputs.
+pub fn skip_previous(sources: &mut Vec<Source>, output: &Path, split: bool) -> Result<()> {
+    let stem = output
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .context("无效的输出名称")?;
+    let index = output.with_file_name(format!("{stem}_dir.vpk"));
+    let mut skip = BTreeSet::new();
+    let mut remember = |path: &Path| {
+        if let Ok(actual) = path.canonicalize() {
+            skip.insert(actual);
+        }
+    };
+    remember(output);
+    let old = previous_volumes(&index);
+    if split || old.is_some() {
+        remember(&index);
+    }
+    if let Some(volumes) = old {
+        for n in volumes {
+            remember(&output.with_file_name(format!("{stem}_{n:03}.vpk")));
+        }
+    }
+    sources.retain(|source| !skip.contains(&source.path));
+    Ok(())
+}
+
 fn regular(path: &Path) -> Result<bool> {
     match path.symlink_metadata() {
         Ok(meta) => {
@@ -76,6 +111,12 @@ fn regular(path: &Path) -> Result<bool> {
 // Move old files aside before publishing new data. The index is always published last.
 // If a rename fails, restore backups in reverse order, preserving them on failed rollback.
 fn publish(staging: TempDir, new: &[(PathBuf, PathBuf)], obsolete: &[PathBuf]) -> Result<()> {
+    if let [(tmp, dst)] = new
+        && obsolete.is_empty()
+    {
+        fs::rename(tmp, dst).with_context(|| format!("无法替换 {}", dst.display()))?;
+        return Ok(());
+    }
     let mut backups = Vec::new();
     let mut published = Vec::new();
     let result: Result<()> = (|| {
@@ -151,8 +192,18 @@ pub fn build(
         }
     }
     new.push((tmp_index, index.clone()));
+    let mut conflicts = BTreeSet::new();
     for (_, dst) in &new {
-        regular(dst)?;
+        if regular(dst)? {
+            conflicts.insert(dst.canonicalize()?);
+        }
+    }
+    for entry in &plan.entries {
+        ensure!(
+            !conflicts.contains(&entry.source.path),
+            "输出将覆盖输入文件 {}，请更换 -o 路径",
+            entry.source.relative
+        );
     }
     let crcs = write_data(plan, &paths, threads, progress)?;
     finishing();

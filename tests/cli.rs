@@ -240,3 +240,39 @@ fn single_file_limit_includes_header_and_tree() {
     assert!(!root.join("addon_dir.vpk").exists());
     assert!(!root.join("addon_000.vpk").exists());
 }
+
+#[test]
+fn repeated_build_inside_input_does_not_include_previous_output() {
+    let files: &[(&str, &[u8])] = &[("a.txt", b"hello"), ("dist/test_999.vpk", b"unrelated")];
+    let dir = project(files);
+    let dest = dir.path().join("addon/dist");
+    for args in [
+        vec!["-o", "addon/dist/test.vpk"],
+        vec!["-o", "addon/dist/test.vpk", "--split", "10"],
+    ] {
+        for _ in 0..2 {
+            pack(&dir, &args, true);
+            let name = if args.len() == 2 {
+                "test.vpk"
+            } else {
+                "test_dir.vpk"
+            };
+            verify(&dest.join(name), files);
+        }
+    }
+    pack(&dir, &["-o", "addon/dist/test.vpk"], true);
+    verify(&dest.join("test.vpk"), files);
+    assert!(!dest.join("test_dir.vpk").exists());
+    assert!(!dest.join("test_000.vpk").exists());
+    assert!(dest.join("test_999.vpk").exists());
+}
+
+#[test]
+fn split_refuses_to_overwrite_an_unrelated_source_volume() {
+    let dir = project(&[("test_000.vpk", b"existing")]);
+    pack(&dir, &["-o", "addon/test.vpk", "--split", "1MiB"], false);
+    assert_eq!(
+        fs::read(dir.path().join("addon/test_000.vpk")).unwrap(),
+        b"existing"
+    );
+}
