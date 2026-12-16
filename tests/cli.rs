@@ -276,3 +276,15 @@ fn split_refuses_to_overwrite_an_unrelated_source_volume() {
         b"existing"
     );
 }
+
+#[test]
+fn excluding_all_entries_retires_previous_data_without_orphan_volumes() {
+    let dir = project(&[("a.txt", b"hello")]);
+    let args = ["--split", "1MiB"];
+    pack(&dir, &args, true);
+    let data = dir.path().join("addon_000.vpk");
+    assert!(data.exists());
+    pack(&dir, &["--split", "1MiB", "--exclude", "*"], true);
+    assert!(!data.exists());
+    verify(&dir.path().join("addon_dir.vpk"), &[]);
+}

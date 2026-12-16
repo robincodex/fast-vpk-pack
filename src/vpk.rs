@@ -49,9 +49,18 @@ impl<'a> Plan<'a> {
 
         let mut tree = Vec::new();
         let mut entries = Vec::with_capacity(sorted.len());
-        let mut sizes = vec![0u64];
+        let mut sizes = if inline || !sorted.is_empty() {
+            vec![0u64]
+        } else {
+            Vec::new()
+        };
         let (mut last_ext, mut last_dir) = ("", "");
         for ((ext, dir, name), source) in sorted {
+            ensure!(
+                source.size <= MAX_SIZE,
+                "文件 {} 单独超过 2 GiB，--split 无法拆开单个文件，请缩小文件或用 --exclude 排除它",
+                source.relative
+            );
             if ext != last_ext {
                 if !last_ext.is_empty() {
                     tree.extend([0, 0]);
@@ -202,6 +211,8 @@ mod tests {
         files[0].size += 1;
         assert!(Plan::new(&files, None).is_err());
         assert!(Plan::new(&files, Some(MAX_SIZE)).is_ok());
+        files[0].size = MAX_SIZE + 1;
+        assert!(Plan::new(&files, Some(MAX_SIZE)).is_err());
     }
 
     #[test]
