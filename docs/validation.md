@@ -34,6 +34,22 @@ Remove-Item Env:VPK_TEST_SCRIPTS
 - Source2Viewer-CLI 使用 `-i <索引或单包> -o <目录> -f vscripts/modifiers/`。末尾斜杠可避免前缀误匹配。不使用 `-d`，以便按原始字节比较。
 - 已知限制：本机的 `vpk.exe l` 能列出 `Mixed/file.txt` 和 `lower/File.txt`，但 `vpk.exe x` 对这两项会报告找不到文件，退出码仍为 0。全小写对照文件和 Source2Viewer-CLI 提取均成功。打包器保留原始大小写，需要提取混合大小写路径时可用 Source2Viewer-CLI。
 
+## Dota 2 包内路径查找
+
+能枚举目录树或解压整包，不代表游戏可以按路径逐项读取。排查进入地图后缺脚本或资源时，可用 Dota 2 自带的 `resourceinfo.exe` 做独立对照。取一个已验证可读的编译纹理，在测试目录内复制成 `materials/lower/ok.vtex_c`、`materials/Upper/file.vtex_c`、`materials/lower/Name.vtex_c` 和 `materials/Upper/Name.vtex_c`。将同一目录分别用两个工具分包，再逐个访问纹理。
+
+```powershell
+$game = 'D:\SteamLibrary\steamapps\common\dota 2 beta\game'
+$index = (Resolve-Path '.\artifacts\sample_dir.vpk').Path
+foreach ($name in 'lower/ok', 'Upper/file', 'lower/Name', 'Upper/Name') {
+    & "$game\bin\win64\resourceinfo.exe" -game "$game\dota" -i "$index/materials/$name.vtex_c"
+}
+```
+
+本机对照中，按原大小写写入索引时，只有全小写样本能读出纹理信息。将索引路径的 ASCII 大写字母转为小写并更新索引校验，保持卷号、偏移和数据不变，四项均能读取，与 `vpk.exe` 打包结果一致。做此类对照前，先确认小写化不会造成重名。
+
+Lua 和 KV 是文本，不能用编译资源的头版本判断内容有效性。对这些文件用 `vpk.exe x` 单独提取并比对字节。遇到报错时应区分路径查找失败、源包缺少文件和脚本执行出错。实际客户端行为仍需结合对应版本的游戏日志确认。
+
 ## 性能复测
 
 使用同一源目录和同一输出盘，串行运行 Release 构建与对照程序，记录线程数、是否重打、文件数量、字节数、耗时和缓存条件。用 `--split 1GiB` 对照 `vpk.exe -M -c 1024`，并核对实际卷长。旧工具会向输入目录的父目录写文件，先隔离基准输出。
