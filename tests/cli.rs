@@ -180,7 +180,47 @@ fn exclusions_use_the_original_case_before_archive_normalization() {
 }
 
 #[test]
-fn exclusion_rules_and_negation_are_opt_in() {
+fn root_vpkignore_filters_single_and_split_archives() {
+    let files: &[(&str, &[u8])] = &[
+        ("keep.lua", b"a"),
+        ("sub/.vpkignore", b"*.lua"),
+        (
+            ".vpkignore",
+            b"*.bin\n*.exe\n*.dll\n*.cfg\ncustom_game_whitelist.txt\ntools_thumbnail_*",
+        ),
+        ("tools_asset_info.bin", b"b"),
+        ("bin/tool.exe", b"c"),
+        ("lib.dll", b"d"),
+        ("panorama_debugger.cfg", b"e"),
+        ("resource/custom_game_whitelist.txt", b"f"),
+        ("tools_thumbnail_cache.sqlite3-wal", b"g"),
+    ];
+    let dir = project(files);
+    pack(&dir, &[], true);
+    verify(&dir.path().join("addon.vpk"), &files[..2]);
+    pack(&dir, &["--split", "5"], true);
+    verify(&dir.path().join("addon_dir.vpk"), &files[..2]);
+    pack(&dir, &["--no-vpkignore"], true);
+    verify(&dir.path().join("addon.vpk"), files);
+}
+
+#[test]
+fn root_vpkignore_precedes_explicit_rules_and_reports_errors() {
+    let dir = project(&[(".vpkignore", b"*.bin"), ("a.bin", b"a"), ("b.bin", b"b")]);
+    fs::write(dir.path().join("extra.rules"), "!*.bin\n").unwrap();
+    pack(
+        &dir,
+        &["--exclude-from", "extra.rules", "--exclude", "b.bin"],
+        true,
+    );
+    verify(&dir.path().join("addon.vpk"), &[("a.bin", b"a")]);
+    fs::write(dir.path().join("addon/.vpkignore"), "[").unwrap();
+    assert!(pack(&dir, &[], false).contains(".vpkignore"));
+    verify(&dir.path().join("addon.vpk"), &[("a.bin", b"a")]);
+}
+
+#[test]
+fn explicit_rules_and_negation_use_the_working_directory() {
     let files: &[(&str, &[u8])] = &[
         ("keep.lua", b"a"),
         ("scripts/deep/k1.txt", b"b"),

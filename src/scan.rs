@@ -13,6 +13,27 @@ pub struct Source {
     pub size: u64,
 }
 
+fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    meta.is_symlink()
+}
+
+pub fn root_ignore_file(root: &Path) -> Result<Option<PathBuf>> {
+    let path = root.join(".vpkignore");
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() && !is_link(&meta) => Ok(Some(path.canonicalize()?)),
+        Ok(_) => Ok(None),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err).with_context(|| format!("检查排除规则失败：{}", path.display())),
+    }
+}
+
 pub fn scan(
     root: &Path,
     patterns: &[String],
@@ -75,13 +96,8 @@ fn read_directory(root: &Path, dir: &Path, rules: &Gitignore) -> Result<Batch> {
         let meta = entry
             .metadata()
             .with_context(|| format!("读取文件信息失败：{}", path.display()))?;
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-            if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-                continue;
-            }
+        if is_link(&meta) {
+            continue;
         }
         let relative = path.strip_prefix(root)?;
         if meta.is_dir() {

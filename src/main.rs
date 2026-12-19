@@ -33,9 +33,12 @@ struct Args {
     /// 按原路径区分大小写匹配，可重复使用，! 开头表示重新包含
     #[arg(long, value_name = "模式", help_heading = "选项")]
     exclude: Vec<String>,
-    /// UTF-8 规则文件，可重复使用，先于 --exclude 处理
+    /// UTF-8 规则文件，可重复使用，在根目录 .vpkignore 之后、--exclude 之前处理
     #[arg(long, value_name = "文件", help_heading = "选项")]
     exclude_from: Vec<PathBuf>,
+    /// 关闭输入根目录 .vpkignore 的自动加载，将其作为普通文件处理
+    #[arg(long, help_heading = "选项")]
+    no_vpkignore: bool,
     /// 工作线程数（1 到 256，默认自动选择）
     #[arg(short = 'j', long, value_parser = clap::value_parser!(u16).range(1..=256),
         value_name = "数量", help_heading = "选项")]
@@ -94,7 +97,7 @@ fn target(root: &Path, output: Option<PathBuf>) -> Result<PathBuf> {
         .join(path.file_name().context("缺少输出文件名")?))
 }
 
-fn run(args: Args) -> Result<()> {
+fn run(mut args: Args) -> Result<()> {
     let start = Instant::now();
     let root = args
         .input
@@ -109,6 +112,16 @@ fn run(args: Args) -> Result<()> {
     });
     if !args.quiet {
         eprintln!("正在扫描 {}（{threads} 个线程）", args.input.display());
+    }
+    if !args.no_vpkignore
+        && let Some(file) = scan::root_ignore_file(&root)?
+    {
+        let name = file
+            .file_name()
+            .and_then(|s| s.to_str())
+            .context("无效的 .vpkignore 文件名")?;
+        args.exclude.push(format!("/{name}"));
+        args.exclude_from.insert(0, file);
     }
     let mut sources = scan::scan(&root, &args.exclude, &args.exclude_from, threads)?;
     if dest.starts_with(&root) {
