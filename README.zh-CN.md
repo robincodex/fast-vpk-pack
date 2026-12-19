@@ -6,7 +6,7 @@
 
 ## 快速开始
 
-从 GitHub Releases 下载 Windows x64 压缩包，解压后在程序所在目录打开 PowerShell。命令行帮助、进度和错误提示使用中文。
+从 [GitHub Releases](https://github.com/robincodex/fast-vpk-pack/releases/latest) 下载 Windows x64 压缩包，解压后在程序所在目录打开 PowerShell。命令行帮助、进度和错误提示使用中文。
 
 第一个参数是输入目录，包内路径从该目录下一级开始。
 
@@ -43,9 +43,17 @@ if ($LASTEXITCODE -ne 0) { throw "VPK 打包失败" }
 
 进度和错误写入标准错误流。退出码 0 表示成功，1 表示打包失败，2 表示命令行参数解析失败。
 
+## 包内路径与 Dota 2 兼容性
+
+从 v0.1.1 起，打包器会将包内目录、文件名和扩展名中的 ASCII 字母 `A–Z` 转为 `a–z`。例如 `Scripts/AI/Boss.LUA` 会写成 `scripts/ai/boss.lua`。非 ASCII 字符、源文件名、文件内容和输出 VPK 文件名保持不变。
+
+排除规则先按原始路径匹配。若两个待打包文件转小写后同名，或同一路径同时对应文件和目录，程序会在写入归档前报错并列出两条源路径。请重命名或排除其中一个文件。
+
+**升级旧包时请从源目录重新打包。** 旧包中含大写字母的路径可能导致 Dota 2 找不到资源。分包时文件顺序和偏移可能变化，请同时替换索引和所有数据卷。
+
 ## 排除规则
 
-默认包含隐藏文件、无扩展名文件、空文件和嵌套的 `.vpk`，保留路径大小写和 UTF-8 名称。不会自动读取 `.gitignore` 或 `.vpkignore`。空目录没有 VPK 条目。跳过符号链接、Windows 重解析点和其他非普通文件。
+默认包含隐藏文件、无扩展名文件、空文件和嵌套的 `.vpk`。不会自动读取 `.gitignore` 或 `.vpkignore`。空目录没有 VPK 条目。跳过符号链接、Windows 重解析点和其他非普通文件。
 
 ```powershell
 .\fast-vpk-pack.exe .\my_addon --exclude "*.sqlite3" --exclude ".git/**"
@@ -96,16 +104,21 @@ cargo clippy --locked --all-targets -- -D warnings
 
 每个 Release 提供独立的 `fast-vpk-pack.exe`、包含程序和双语说明的 `fast-vpk-pack-vX.Y.Z-win-x64.zip`，以及 `SHA256SUMS.txt`。下载后可运行 `Get-FileHash .\fast-vpk-pack.exe -Algorithm SHA256`，与校验文件中的对应记录比对。校验 ZIP 时将命令中的文件名替换为压缩包名。
 
-发布前先提交 `Cargo.toml` 中的版本号和更新后的 `Cargo.lock`，再将同版本的正式标签推送到 GitHub。以 0.1.0 为例，在准备发布的提交上运行以下命令。
+发布前先提交 `Cargo.toml` 中的版本号和更新后的 `Cargo.lock`，再将同版本的正式标签推送到 GitHub。以 0.1.1 为例，在准备发布的提交上运行以下命令。
 
 ```powershell
-git tag -a v0.1.0 -m "fast-vpk-pack v0.1.0"
-git push origin v0.1.0
+git tag -a v0.1.1 -m "fast-vpk-pack v0.1.1"
+git push origin v0.1.1
 ```
 
-推送到 `master` 或手动运行 [Release Windows x64](https://github.com/robincodex/fast-vpk-pack/actions/workflows/release.yml) 时，GitHub Actions 会检查格式、运行 Clippy 和常规测试，然后构建并验证 Windows x64 发布包。只有推送与项目版本一致的 `vX.Y.Z` 标签才会创建 Release 并自动生成发布说明。双工具解压测试依赖本机的外部程序，需单独执行。
+推送到 `master` 或手动运行 [Release Windows x64](https://github.com/robincodex/fast-vpk-pack/actions/workflows/release.yml) 时，GitHub Actions 会检查格式、运行 Clippy 和常规测试，然后构建并验证 Windows x64 发布包。只有推送与项目版本一致的 `vX.Y.Z` 标签才会创建 Release 并自动生成发布说明。[外部兼容性测试](docs/validation.md) 依赖本机工具，需单独执行。
 
-## 本机实测
+## 兼容性实测（v0.1.1）
+
+- Dota 2 的 `resourceinfo.exe` 在单包和分包中均成功读取了 5 种路径大小写组合的纹理。`vpk.exe` 和 Source2Viewer-CLI 分别从两种包中提取了 361 个脚本，路径和内容全部符合预期。
+- 重新打包一个包含 61,912 个文件的项目后，142 条 Lua 路径转为小写。所有文件内容逐字节一致，`vpk.exe` 按小写路径成功提取这 142 个脚本，Source2Viewer-CLI 整包校验通过。尚未在游戏内验证 Lua 执行。
+
+## 本机性能实测（v0.1.0）
 
 Windows x64，输入为 D 盘上的 `infinite_helix2`，输出到 E 盘。原目录 45,347 个文件，共 6,774,018,404 字节。两边都按 1 GiB 分包，以下为进程外计时，包含进程启动、扫描、写入和正常退出。各轮串行运行，没有强制清空系统缓存。
 
@@ -118,5 +131,4 @@ Windows x64，输入为 D 盘上的 `infinite_helix2`，输出到 E 盘。原目
 
 - 用原有 `vpk.exe l` 列出了全部 45,347 个条目。VpkExtract 解包后逐文件比对相对路径和 SHA-256，全部一致。
 - 独立读取 v2 索引并校验三个 MD5 字段及每个文件的 CRC32，全部通过。使用 16 线程重新打包，索引与 7 个数据卷的 SHA-256 均与首次默认配置一致。
-- 用 `vpk.exe x` 和 Source2Viewer-CLI 分别从单包和分包提取 `scripts/vscripts/modifiers/`，361 个文件均与原文件逐字节一致。完整 6.31 GiB 分包另通过了 Source2Viewer-CLI 的 `--vpk_verify`。本机旧版 `vpk.exe x` 对含大写字母的路径可能找不到文件，详见[双工具目录解压测试](docs/validation.md#双工具目录解压测试)。
-- 已验证上述工具能读取归档。尚未在 Dota 2 客户端内挂载测试。
+- 完整 6.31 GiB 分包通过了 Source2Viewer-CLI 的 `--vpk_verify`。

@@ -7,7 +7,7 @@
 ## 外部兼容性
 
 1. 在独立的 `artifacts` 子目录生成单包和分包。用工作区自带的 `vpk.exe l` 检查列表，分包传入索引。
-2. 用本机 VpkExtract 的 `-i <包或索引> -o <空目录>` 解压，逐文件比较区分大小写的相对路径、文件数、字节总量和 SHA-256，核对缺失和额外文件。测试源应包含 Unicode、点文件、空文件、嵌套 VPK 和无扩展名文件。
+2. 用本机 VpkExtract 的 `-i <包或索引> -o <空目录>` 解压。按原始路径应用排除规则，再将预期路径的 ASCII 大写字母转为小写。严格核对实际路径大小写、文件数、字节总量和每个文件的 SHA-256，检查缺失和额外文件。测试源应包含 Unicode、点文件、空文件、嵌套 VPK 和无扩展名文件。
 3. 独立计算目录树和校验区的摘要，按每个条目读取数据并比对 CRC32。原工具的 `checkhash` 可能仅报告 0 条缓存行，不能代替上述检查。
 4. 更换线程数后比较整组产物的 SHA-256。与旧工具比对时注意它可能跳过点文件、改变大小写或使用本地代码页。
 
@@ -17,24 +17,36 @@
 
 ```powershell
 $env:SOURCE2VIEWER_CLI = 'C:\Tools\Source2Viewer-CLI.exe'
-cargo test --release --locked --test external_extract -- --ignored --nocapture
+cargo test --release --locked --test external_extract extract_folder_with_both_tools -- --ignored --nocapture
 ```
 
-测试需要外部工具，默认的 `cargo test` 会跳过它。显式运行时缺少任一工具会报错。默认生成跨卷样本，含嵌套文件和名称前缀相同的相邻目录。也可以用真实项目的 `scripts` 目录替代样本。
+测试需要外部工具，默认的 `cargo test` 会跳过它。显式运行时缺少任一工具会报错。默认生成跨卷样本，含混合大小写的目录、文件名、扩展名和名称前缀相同的相邻目录。也可以用真实项目的 `scripts` 目录替代样本。
 
 ```powershell
 $env:VPK_TEST_SCRIPTS = 'D:\SteamLibrary\steamapps\common\dota 2 beta\game\dota_addons\infinite_helix2\scripts'
-cargo test --release --locked --test external_extract -- --ignored --nocapture
+cargo test --release --locked --test external_extract extract_folder_with_both_tools -- --ignored --nocapture
 Remove-Item Env:VPK_TEST_SCRIPTS
 ```
 
-测试将整个输入分别打为单包和 2 MiB 分包，要求至少生成两个数据卷且单个文件不超过 2 MiB。两种工具在各自的空目录提取 `vscripts/modifiers/`，严格比对相对路径、大小写和每个字节，多出或缺少文件都会失败。
+测试将整个输入分别打为单包和分包。分卷上限取整个输入中最大文件的字节数，要求至少生成两个数据卷。两种工具在各自的空目录提取 `vscripts/modifiers/`，严格比对小写化后的相对路径与原始文件的每个字节，多出或缺少文件都会失败。
 
 - `vpk.exe x` 接受文件清单，须先创建父目录。测试从源目录枚举文件，分批调用，避免 Windows 命令行过长。不能只判断退出码。
 - Source2Viewer-CLI 使用 `-i <索引或单包> -o <目录> -f vscripts/modifiers/`。末尾斜杠可避免前缀误匹配。不使用 `-d`，以便按原始字节比较。
-- 已知限制：本机的 `vpk.exe l` 能列出 `Mixed/file.txt` 和 `lower/File.txt`，但 `vpk.exe x` 对这两项会报告找不到文件，退出码仍为 0。全小写对照文件和 Source2Viewer-CLI 提取均成功。打包器保留原始大小写，需要提取混合大小写路径时可用 Source2Viewer-CLI。
+- 在保留原始大小写的旧包中，本机 `vpk.exe l` 能列出 `Mixed/file.txt` 和 `lower/File.txt`，但 `vpk.exe x` 对这两项会报告找不到文件，退出码仍为 0。v0.1.1 起，测试按小写路径提取并检查实际文件。读取旧包中的混合大小写路径可用 Source2Viewer-CLI。
 
 ## Dota 2 包内路径查找
+
+自动回归需要本机的 Dota 2 工具和一个可正常读取的编译纹理。将下面的纹理路径改为本地文件，测试会把它复制到临时目录。仓库不附带游戏资源。
+
+```powershell
+$env:DOTA_GAME_DIR = 'D:\SteamLibrary\steamapps\common\dota 2 beta\game'
+$env:VPK_TEST_TEXTURE = 'C:\Fixtures\example.vtex_c'
+cargo test --release --locked --test external_extract dota_loads_mixed_case_textures -- --ignored --nocapture
+```
+
+测试覆盖全小写、目录含大写、文件名含大写、两者都含大写和大写扩展名五种情况。分别写入单包和每卷一张纹理的分包，用 `resourceinfo.exe` 按小写路径读取，逐项确认纹理类型和资源块信息。
+
+### 手动对照
 
 能枚举目录树或解压整包，不代表游戏可以按路径逐项读取。排查进入地图后缺脚本或资源时，可用 Dota 2 自带的 `resourceinfo.exe` 做独立对照。取一个已验证可读的编译纹理，在测试目录内复制成 `materials/lower/ok.vtex_c`、`materials/Upper/file.vtex_c`、`materials/lower/Name.vtex_c` 和 `materials/Upper/Name.vtex_c`。将同一目录分别用两个工具分包，再逐个访问纹理。
 

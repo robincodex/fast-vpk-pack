@@ -6,7 +6,7 @@ Pack a directory into a Source 2 VPK v2 archive. This Rust CLI supports single f
 
 ## Quick start
 
-Download the Windows x64 ZIP from GitHub Releases, extract it, and open PowerShell in the directory containing `fast-vpk-pack.exe`. The CLI displays help, progress, and errors in Chinese.
+Download the Windows x64 ZIP from [GitHub Releases](https://github.com/robincodex/fast-vpk-pack/releases/latest), extract it, and open PowerShell in the directory containing `fast-vpk-pack.exe`. The CLI displays help, progress, and errors in Chinese.
 
 The first argument is the input directory. Archive paths start immediately below it.
 
@@ -43,9 +43,17 @@ The split example creates an index named `my_addon_dir.vpk` and data files named
 
 Progress and errors go to stderr. Exit codes are 0 for success, 1 for a packing failure, and 2 for invalid arguments.
 
+## Archive paths and Dota 2
+
+Starting with v0.1.1, the packer converts ASCII `A–Z` to `a–z` in archive directories, filenames, and extensions. For example, `Scripts/AI/Boss.LUA` becomes `scripts/ai/boss.lua`. Non-ASCII characters, source files, file contents, and the output VPK filename stay unchanged.
+
+Exclusions match the original paths first. If two included files map to the same path, or a file would share a path with a directory, the packer reports both source paths and stops before writing the archive. Rename or exclude one of the conflicting files.
+
+**Upgrading an existing addon?** Repack it from the source directory. Mixed-case entries in older archives can fail Dota 2 resource lookups. For split archives, replace the index and all data volumes together because file order and offsets can change.
+
 ## Exclusion rules
 
-By default, the packer includes hidden files, extensionless files, empty files, and nested VPKs. It preserves path case and UTF-8 names. It reads neither `.gitignore` nor `.vpkignore` automatically. Empty directories have no VPK entries. The scanner skips symbolic links, Windows reparse points, and other non-regular files.
+By default, the packer includes hidden files, extensionless files, empty files, and nested VPKs. It reads neither `.gitignore` nor `.vpkignore` automatically. Empty directories have no VPK entries. The scanner skips symbolic links, Windows reparse points, and other non-regular files.
 
 ```powershell
 .\fast-vpk-pack.exe .\my_addon --exclude "*.sqlite3" --exclude ".git/**"
@@ -96,16 +104,21 @@ The executable is written to `target\release\fast-vpk-pack.exe`.
 
 Each release provides a standalone `fast-vpk-pack.exe`, a `fast-vpk-pack-vX.Y.Z-win-x64.zip` with the executable and both READMEs, and `SHA256SUMS.txt`. To verify a download, run `Get-FileHash .\fast-vpk-pack.exe -Algorithm SHA256` and compare the digest with its entry in `SHA256SUMS.txt`. Substitute the ZIP filename to verify the archive.
 
-To publish, commit the version in `Cargo.toml` and the updated `Cargo.lock`, then push a matching stable version tag to GitHub. For version 0.1.0, run the following from the release commit.
+To publish, commit the version in `Cargo.toml` and the updated `Cargo.lock`, then push a matching stable version tag to GitHub. For version 0.1.1, run the following from the release commit.
 
 ```powershell
-git tag -a v0.1.0 -m "fast-vpk-pack v0.1.0"
-git push origin v0.1.0
+git tag -a v0.1.1 -m "fast-vpk-pack v0.1.1"
+git push origin v0.1.1
 ```
 
-Pushes to `master` and manual runs of [Release Windows x64](https://github.com/robincodex/fast-vpk-pack/actions/workflows/release.yml) check formatting, run Clippy and the standard tests, then build and verify the Windows x64 package. Only pushing a matching `vX.Y.Z` tag publishes a release with generated notes. The optional two-tool extraction test requires local binaries and runs separately.
+Pushes to `master` and manual runs of [Release Windows x64](https://github.com/robincodex/fast-vpk-pack/actions/workflows/release.yml) check formatting, run Clippy and the standard tests, then build and verify the Windows x64 package. Only pushing a matching `vX.Y.Z` tag publishes a release with generated notes. The [external compatibility tests](docs/validation.md) require local tools and run separately.
 
-## Local benchmark
+## Compatibility checks (v0.1.1)
+
+- Dota 2's `resourceinfo.exe` read all five texture path cases in both single and split archives. Both `vpk.exe` and Source2Viewer-CLI extracted 361 scripts from each archive layout with matching paths and contents.
+- Repacking a 61,912-file addon changed 142 Lua paths. All file contents matched byte for byte, `vpk.exe` extracted all 142 scripts by their lowercase paths, and Source2Viewer-CLI verified the full archive. In-game Lua execution remains untested.
+
+## Local benchmark (v0.1.0)
 
 The Windows x64 test used `infinite_helix2` on drive D and wrote to drive E. The source contained 45,347 files totaling 6,774,018,404 bytes. Both tools targeted 1 GiB volumes. Wall time includes process startup, scanning, writing, and exit. Runs were sequential, with no forced cache flush.
 
@@ -118,5 +131,4 @@ The existing tool accessed the same source through a directory junction and skip
 
 - `vpk.exe l` listed all 45,347 entries. After extraction with VpkExtract, every relative path and SHA-256 digest matched the source.
 - Independent checks verified the three MD5 fields and every file's CRC32. Repacking with 16 threads produced identical SHA-256 digests for the index and all seven volumes.
-- Both `vpk.exe x` and Source2Viewer-CLI extracted all 361 files in the project's `scripts/vscripts/modifiers/` folder from single and split archives. Each file matched byte for byte. The full 6.31 GiB split archive passed Source2Viewer-CLI's `--vpk_verify`. The tested `vpk.exe x` may fail to find paths containing uppercase letters. See the [extraction test instructions in Chinese](docs/validation.md#双工具目录解压测试).
-- These checks cover archive readers. In-game mounting in Dota 2 remains untested.
+- The full 6.31 GiB split archive passed Source2Viewer-CLI's `--vpk_verify`.
