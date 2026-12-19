@@ -127,20 +127,56 @@ fn verify(index: &Path, files: &[(&str, &[u8])]) {
 }
 
 #[test]
-fn default_pack_preserves_paths_and_binary_contents() {
-    let files: &[(&str, &[u8])] = &[
-        ("README", b"root"),
-        (".gitignore", b"*.vpk"),
-        ("maps/nested.vpk", b"\x00\x01\xfe\xff"),
-        ("lua/技能.alvíss.test.lua", b"abc"),
-        ("lua/empty.lua", b""),
-        ("Mixed Case/sub/NoExtension", b"123456789"),
-        ("other/empty.lua", b"not empty"),
-        (".vscode/settings.json", b"{}"),
+fn archive_paths_are_ascii_lowercase_with_unchanged_contents() {
+    let cases: &[(&str, &str, &[u8])] = &[
+        ("README", "readme", b"root"),
+        (".gitignore", ".gitignore", b"*.vpk"),
+        ("maps/nested.VPK", "maps/nested.vpk", b"\x00\x01\xfe\xff"),
+        (
+            "lua/技能.alvíss.test.lua",
+            "lua/技能.alvíss.test.lua",
+            b"abc",
+        ),
+        ("lua/empty.lua", "lua/empty.lua", b""),
+        (
+            "Mixed Case/sub/NoExtension",
+            "mixed case/sub/noextension",
+            b"123456789",
+        ),
+        ("other/empty.lua", "other/empty.lua", b"not empty"),
+        (".vscode/settings.json", ".vscode/settings.json", b"{}"),
+        (
+            "Scripts/AI/Boss_01.LUA",
+            "scripts/ai/boss_01.lua",
+            b"MixedCaseContent",
+        ),
+        (
+            "Scripts/AI/É技能.Foo.VTEX_C",
+            "scripts/ai/É技能.foo.vtex_c",
+            b"texture",
+        ),
+        (".Hidden/.ENV", ".hidden/.env", b"dotfile"),
     ];
-    let dir = project(files);
+    let files: Vec<_> = cases.iter().map(|&(src, _, bytes)| (src, bytes)).collect();
+    let expected: Vec<_> = cases.iter().map(|&(_, dst, bytes)| (dst, bytes)).collect();
+    let dir = project(&files);
     pack(&dir, &["-j", "2"], true);
-    verify(&dir.path().join("addon.vpk"), files);
+    verify(&dir.path().join("addon.vpk"), &expected);
+    pack(&dir, &["--split", "16", "-o", "MyAddon.vpk"], true);
+    verify(&dir.path().join("MyAddon_dir.vpk"), &expected);
+    assert!(dir.path().join("MyAddon_001.vpk").is_file());
+    let names: Vec<_> = fs::read_dir(dir.path().join("addon/Scripts/AI"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert!(names.iter().any(|name| name == "Boss_01.LUA"));
+}
+
+#[test]
+fn exclusions_use_the_original_case_before_archive_normalization() {
+    let dir = project(&[("Keep/File.LUA", b"yes"), ("Hide/File.LUA", b"no")]);
+    pack(&dir, &["--exclude", "keep/", "--exclude", "Hide/"], true);
+    verify(&dir.path().join("addon.vpk"), &[("keep/file.lua", b"yes")]);
 }
 
 #[test]

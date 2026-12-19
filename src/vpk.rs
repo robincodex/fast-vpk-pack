@@ -1,6 +1,8 @@
 use crate::scan::Source;
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use md5::{Digest, Md5};
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 
 const MAGIC: u32 = 0x55aa1234;
@@ -36,6 +38,40 @@ fn string(tree: &mut Vec<u8>, s: &str) {
     tree.push(0);
 }
 
+// Dota 2 looks up lowercase names. Keep the original paths for I/O and diagnostics.
+fn archive_paths(sources: &[Source]) -> Result<HashMap<Cow<'_, str>, &Source>> {
+    let mut files = HashMap::with_capacity(sources.len());
+    for source in sources {
+        let path = if source.relative.bytes().any(|b| b.is_ascii_uppercase()) {
+            Cow::Owned(source.relative.to_ascii_lowercase())
+        } else {
+            Cow::Borrowed(source.relative.as_str())
+        };
+        if let Some(other) = files.insert(path, source) {
+            bail!(
+                "包内路径冲突：{} 和 {} 转换为 ASCII 小写后均为 {}",
+                other.relative,
+                source.relative,
+                source.relative.to_ascii_lowercase()
+            );
+        }
+    }
+    // Check ancestors only after collecting every file, regardless of scan order.
+    for (path, source) in &files {
+        for (end, _) in path.match_indices('/') {
+            let dir = &path[..end];
+            if let Some(file) = files.get(dir) {
+                bail!(
+                    "包内路径冲突：{} 和 {} 转换为 ASCII 小写后，{dir} 同时是文件和目录",
+                    file.relative,
+                    source.relative
+                );
+            }
+        }
+    }
+    Ok(files)
+}
+
 impl<'a> Plan<'a> {
     pub fn new(sources: &'a [Source], split: Option<u64>) -> Result<Self> {
         let inline = split.is_none();
@@ -44,7 +80,11 @@ impl<'a> Plan<'a> {
             (1..=MAX_SIZE).contains(&cap),
             "分包大小应大于 0 且不超过 2 GiB"
         );
-        let mut sorted: Vec<_> = sources.iter().map(|s| (parts(&s.relative), s)).collect();
+        let paths = archive_paths(sources)?;
+        let mut sorted: Vec<_> = paths
+            .iter()
+            .map(|(path, &source)| (parts(path), source))
+            .collect();
         sorted.sort_unstable_by_key(|(key, _)| *key);
 
         let mut tree = Vec::new();
@@ -200,6 +240,49 @@ mod tests {
             path: name.into(),
             size,
         }
+    }
+
+    #[test]
+    fn rejects_conflicting_names_before_writing() {
+        // Construct the inputs directly so this runs on case-insensitive Windows volumes.
+        for (left, right, conflict) in [
+            (
+                "Scripts/AI/Boss.LUA",
+                "scripts/ai/boss.lua",
+                "scripts/ai/boss.lua",
+            ),
+            ("Dir/Ä.TXT", "dir/Ä.txt", "dir/Ä.txt"),
+            ("Models", "models/Boss/mesh.vmdl_c", "models"),
+            ("images/UI/Icon.png", "Images/ui", "images/ui"),
+        ] {
+            for split in [None, Some(10)] {
+                let files = [source(left, 1), source(right, 1)];
+                let err = Plan::new(&files, split)
+                    .err()
+                    .expect("conflict accepted")
+                    .to_string();
+                for part in ["冲突", left, right, conflict] {
+                    assert!(err.contains(part), "{part} missing from {err}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn merges_directories_without_folding_non_ascii_or_changing_source_names() -> Result<()> {
+        let files = [
+            source("AI/Ä.LUA", 1),
+            source("ai/ä.lua", 1),
+            source("Ai/Sub/File.LUA", 1),
+            source("ai/sub/file.txt", 1),
+        ];
+        let plan = Plan::new(&files, None)?;
+        assert_eq!(plan.entries.len(), 4);
+        assert_eq!(files[0].relative, "AI/Ä.LUA");
+        assert_eq!(files[0].path, std::path::Path::new("AI/Ä.LUA"));
+        assert_eq!(plan.tree.windows(4).filter(|w| *w == b"lua\0").count(), 1);
+        assert_eq!(plan.tree.windows(3).filter(|w| *w == b"ai\0").count(), 1);
+        Ok(())
     }
 
     #[test]

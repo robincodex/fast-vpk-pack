@@ -21,7 +21,7 @@ use std::{
     disable_version_flag = true
 )]
 struct Args {
-    /// 输入目录，保留目录内的相对路径
+    /// 输入目录，包内路径的 ASCII 字母统一转为小写，同名冲突时报错
     #[arg(value_name = "目录", help_heading = "参数")]
     input: PathBuf,
     /// 输出 .vpk 文件，默认位于输入目录旁
@@ -30,7 +30,7 @@ struct Args {
     /// 分包大小，例如 512MB 或 1GiB，最大 2GiB
     #[arg(long, value_parser = parse_size, value_name = "大小", help_heading = "选项")]
     split: Option<u64>,
-    /// 排除规则，可重复使用，! 开头表示重新包含
+    /// 按原路径区分大小写匹配，可重复使用，! 开头表示重新包含
     #[arg(long, value_name = "模式", help_heading = "选项")]
     exclude: Vec<String>,
     /// UTF-8 规则文件，可重复使用，先于 --exclude 处理
