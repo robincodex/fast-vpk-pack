@@ -35,6 +35,7 @@ The split example creates an index named `my_addon_dir.vpk` and data files named
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `-o, --output <path>`         | Output name ending in `.vpk`. For split archives, pass a base name such as `pak01.vpk`.                                                 |
 | `--split <size>`              | Maximum size per volume, up to 2 GiB. Use a positive integer. A bare number means bytes. MB and GB are decimal, MiB and GiB are binary. |
+| `--no-vpkignore`              | Treat the root `.vpkignore` as an ordinary file and disable automatic rule loading.                                                     |
 | `--exclude <pattern>`         | Exclude matching paths. Repeat for multiple patterns.                                                                                   |
 | `--exclude-from <file>`       | Load rules from a UTF-8 file. Repeat to load multiple files.                                                                            |
 | `-j, --threads <count>`       | Use 1 to 256 workers. The default is the number of available logical processors, capped at 12.                                          |
@@ -53,14 +54,16 @@ Exclusions match the original paths first. If two included files map to the same
 
 ## Exclusion rules
 
-By default, the packer includes hidden files, extensionless files, empty files, and nested VPKs. It reads neither `.gitignore` nor `.vpkignore` automatically. Empty directories have no VPK entries. The scanner skips symbolic links, Windows reparse points, and other non-regular files.
+Put a UTF-8 `.vpkignore` in the input directory to apply exclusions automatically. The packer omits this file from the archive. Nested `.vpkignore` files and all `.gitignore` files are ordinary files.
+
+By default, the packer includes hidden files, extensionless files, empty files, and nested VPKs. Empty directories have no VPK entries. The scanner skips symbolic links, Windows reparse points, and other non-regular files.
 
 ```powershell
 .\fast-vpk-pack.exe .\my_addon --exclude "*.sqlite3" --exclude ".git/**"
-.\fast-vpk-pack.exe .\my_addon --exclude-from .\.vpkignore --exclude "!cache/keep.txt"
+.\fast-vpk-pack.exe .\my_addon --exclude-from .\extra.rules --exclude "!cache/keep.txt"
 ```
 
-Example `.vpkignore` file
+Example `my_addon/.vpkignore` file
 
 ```gitignore
 # Skip caches and editor settings
@@ -76,8 +79,8 @@ scripts/**/debug?.lua
 
 - Patterns are case-sensitive and relative to the input root. Use `/` as the separator. Paths to rule files are relative to the current working directory.
 - `*` matches within one path component, `**` spans directories, `?` matches one character, and `!` restores a match. Blank lines and comments beginning with `#` are ignored.
-- Rule files are processed in order, followed by command-line patterns in order. The last match for a given path wins. A direct file match takes precedence over a parent directory match, so you can restore a specific file inside an excluded folder.
-- A rule file inside the input directory is itself included by default. Add `/.vpkignore` to exclude one at the root.
+- Rules apply in this order — the root `.vpkignore`, each `--exclude-from` file, then each `--exclude` pattern. The last match for a given path wins. A direct file match takes precedence over a parent directory match, so you can restore a specific file inside an excluded folder.
+- With v0.1.1 and earlier, pass `--exclude-from .\my_addon\.vpkignore --exclude '/.vpkignore'` explicitly.
 
 ## Overwrites and resource usage
 

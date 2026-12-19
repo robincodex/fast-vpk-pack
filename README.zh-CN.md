@@ -35,6 +35,7 @@ if ($LASTEXITCODE -ne 0) { throw "VPK 打包失败" }
 | ----------------------------- | -------------------------------------------------------------------------------------------------- |
 | `-o, --output <路径>`         | 指定以 `.vpk` 结尾的输出名。分包时传基本文件名，例如 `pak01.vpk`                                   |
 | `--split <大小>`              | 每个数据卷的硬上限。正整数，最大 2 GiB。无单位表示字节。MB、GB 按 1000 进制，MiB、GiB 按 1024 进制 |
+| `--no-vpkignore`              | 关闭自动加载，将根目录的 `.vpkignore` 作为普通文件处理                                             |
 | `--exclude <模式>`            | 排除匹配路径，可重复                                                                               |
 | `--exclude-from <文件>`       | 加载 UTF-8 规则文件，可重复                                                                        |
 | `-j, --threads <数量>`        | 1 到 256。默认按可用逻辑处理器数选择，最多 12 个                                                   |
@@ -53,14 +54,16 @@ if ($LASTEXITCODE -ne 0) { throw "VPK 打包失败" }
 
 ## 排除规则
 
-默认包含隐藏文件、无扩展名文件、空文件和嵌套的 `.vpk`。不会自动读取 `.gitignore` 或 `.vpkignore`。空目录没有 VPK 条目。跳过符号链接、Windows 重解析点和其他非普通文件。
+将 UTF-8 编码的 `.vpkignore` 放在输入根目录，程序会自动应用其中的规则并排除该文件本身。子目录的 `.vpkignore` 和所有 `.gitignore` 均作为普通文件处理。
+
+默认包含隐藏文件、无扩展名文件、空文件和嵌套的 `.vpk`。空目录没有 VPK 条目。跳过符号链接、Windows 重解析点和其他非普通文件。
 
 ```powershell
 .\fast-vpk-pack.exe .\my_addon --exclude "*.sqlite3" --exclude ".git/**"
-.\fast-vpk-pack.exe .\my_addon --exclude-from .\.vpkignore --exclude "!cache/keep.txt"
+.\fast-vpk-pack.exe .\my_addon --exclude-from .\extra.rules --exclude "!cache/keep.txt"
 ```
 
-示例 `.vpkignore` 文件如下。
+以下为 `my_addon/.vpkignore` 示例。
 
 ```gitignore
 # 忽略缓存和编辑器配置
@@ -76,8 +79,8 @@ scripts/**/debug?.lua
 
 - 路径相对于输入目录，使用 `/`，区分大小写。规则文件路径相对于命令行的当前目录。
 - `*` 匹配单层内的字符，`**` 可跨目录，`?` 匹配单个字符，`!` 恢复匹配项。空行与开头为 `#` 的注释会跳过。
-- 先按顺序读取所有规则文件，再按顺序处理命令行规则。同一路径最后一条匹配生效，文件直接匹配优先于父目录规则，可从已排除的目录中恢复具体文件。
-- 放在输入目录内的规则文件本身默认也会收录。若要排除它，可在文件里加一行 `/.vpkignore`。
+- 先读取输入根目录的 `.vpkignore`，再依次读取 `--exclude-from` 文件，最后依次应用 `--exclude` 参数。同一路径最后一条匹配生效，文件直接匹配优先于父目录规则，可从已排除的目录中恢复具体文件。
+- 使用 v0.1.1 及更早版本时，需显式添加 `--exclude-from .\my_addon\.vpkignore --exclude '/.vpkignore'`。
 
 ## 覆盖与资源占用
 
